@@ -3,10 +3,12 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
+import { BudgetItemOptionGroups } from "@/components/budget-item-option-groups";
 import { PageHeader } from "@/components/page-header";
 import { filterExpenses, filterExpensesByPaymentScheduleIds, getDefaultExpenseMonths, monthKeyFromDateValue } from "@/lib/accounting/dashboard-filters";
 import { buildExpenseDisplayRows, sortExpenseDisplayRows, type ExpenseDisplaySortDirection, type ExpenseDisplaySortKey } from "@/lib/accounting/invoice-grouping";
 import { isStoredSupabaseSessionValid, readStoredSupabaseSession } from "@/lib/auth/supabase-auth";
+import { groupBudgetItems, type BudgetGroupOption, type BudgetItemOption } from "@/lib/budget-item-groups";
 import { fetchSupabaseRows } from "@/lib/data/supabase-rest";
 import { getSupabaseExpenses, getSupabaseInstallmentSchedulesByMonth, type InstallmentScheduleRecord } from "@/lib/data/supabase-repository";
 import { formatCurrency } from "@/lib/format";
@@ -14,12 +16,7 @@ import type { ExpenseRecord } from "@/lib/types";
 
 type LoadState = "signed-out" | "expired" | "loading" | "ready" | "error";
 
-type BudgetItemLookup = {
-  id: string;
-  name: string | null;
-  legacy_id: string | null;
-  legacy_name: string | null;
-};
+type BudgetItemLookup = BudgetItemOption;
 
 type CreditCardLookup = {
   id: string;
@@ -52,10 +49,6 @@ function paymentLabel(expense: ExpenseRecord): string {
   return "現金";
 }
 
-function getBudgetItemLabel(item: BudgetItemLookup): string {
-  return item.legacy_name ?? item.legacy_id ?? item.name ?? "";
-}
-
 const merchantTags = [
   { label: "蝦皮", value: "蝦皮" },
   { label: "拼多多", value: "拼多多" },
@@ -84,6 +77,7 @@ function getStateText(state: LoadState, count: number): string {
 export function ExpensesClient() {
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [budgetItems, setBudgetItems] = useState<BudgetItemLookup[]>([]);
+  const [budgetGroups, setBudgetGroups] = useState<BudgetGroupOption[]>([]);
   const [creditCards, setCreditCards] = useState<CreditCardLookup[]>([]);
   const [dateEdits, setDateEdits] = useState<Record<string, string>>({});
   const [itemEdits, setItemEdits] = useState<Record<string, string>>({});
@@ -133,18 +127,19 @@ export function ExpensesClient() {
   const [selectedExpenseIds, setSelectedExpenseIds] = useState<Set<string>>(new Set());
 
   async function loadExpenses(accessToken: string, isCurrent = () => true) {
-    const [rows, budgetRows, cardRows] = await Promise.all([
+    const [rows, budgetRows, budgetGroupRows, cardRows] = await Promise.all([
       getSupabaseExpenses(accessToken),
       fetchSupabaseRows<BudgetItemLookup>(
         "budget_items",
         {
-          select: "id,name,legacy_id,legacy_name",
+          select: "id,name,legacy_id,legacy_name,budget_group_id,display_order",
           is_active: "eq.true",
           order: "legacy_code.asc"
         },
         undefined,
         accessToken
       ),
+      fetchSupabaseRows<BudgetGroupOption>("budget_groups", { select: "id,name,display_order", order: "display_order.asc" }, undefined, accessToken),
       fetchSupabaseRows<CreditCardLookup>(
         "credit_cards",
         { select: "id,name,cutoff_day", is_active: "eq.true", order: "name.asc" },
@@ -159,6 +154,7 @@ export function ExpensesClient() {
 
     setExpenses(rows);
     setBudgetItems(budgetRows);
+    setBudgetGroups(budgetGroupRows);
     setCreditCards(cardRows);
     setItemEdits(Object.fromEntries(rows.map((expense) => [expense.id, expense.itemDescription])));
     setBudgetEdits(Object.fromEntries(rows.map((expense) => [expense.id, expense.budgetItemId])));
@@ -234,10 +230,7 @@ export function ExpensesClient() {
     () => new Map(creditCards.map((c) => [c.name.toLowerCase(), c.cutoff_day])),
     [creditCards]
   );
-  const budgetFilterOptions = useMemo(
-    () => budgetItems.map((item) => ({ value: getBudgetItemLabel(item), label: getBudgetItemLabel(item) })).filter((item) => item.value),
-    [budgetItems]
-  );
+  const groupedBudgetFilterOptions = useMemo(() => groupBudgetItems(budgetItems, budgetGroups), [budgetGroups, budgetItems]);
 
   const visibleExpenses = useMemo(() => {
     const activeBillMonth = queryBillMonth || undefined;
@@ -643,11 +636,7 @@ export function ExpensesClient() {
             預算項目
             <select value={selectedBudget} onChange={(event) => setSelectedBudget(event.target.value)}>
               <option value="">全部預算項目</option>
-              {budgetFilterOptions.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
+              {groupedBudgetFilterOptions.map((group) => <optgroup key={group.id} label={group.name}>{group.items.map((item) => <option key={item.id} value={item.label}>{item.label}</option>)}</optgroup>)}
             </select>
           </label>
           <label>
@@ -753,11 +742,7 @@ export function ExpensesClient() {
                   onChange={(e) => setNewExpense((prev) => ({ ...prev, budgetItemId: e.target.value }))}
                 >
                   <option value="">請選擇</option>
-                  {budgetItems.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {getBudgetItemLabel(item)}
-                    </option>
-                  ))}
+                  <BudgetItemOptionGroups budgetItems={budgetItems} budgetGroups={budgetGroups} />
                 </select>
               </label>
               <label>
@@ -939,7 +924,7 @@ export function ExpensesClient() {
                     <td><input className="bulk-row-checkbox" type="checkbox" aria-label={`選取 ${expense.merchantName || "未填"} ${expense.itemDescription || "消費"}`} checked={selectedExpenseIds.has(expense.id)} disabled={isBusy || busyExpenseId === "bulk-delete"} onChange={(event) => setRowSelected([expense.id], event.target.checked)} /></td>
                     <td><input className="expense-date-input" type="date" value={dateValue} disabled={isBusy} onChange={(event) => setDateEdits((current) => ({ ...current, [expense.id]: event.target.value }))} /></td><td>{expense.budgetMonth}</td><td>{expense.merchantName || "未填"}</td>
                     <td><input className="expense-item-input" value={itemValue} onChange={(event) => setItemEdits((current) => ({ ...current, [expense.id]: event.target.value }))} /></td>
-                    <td><select className="expense-budget-select" value={budgetValue} onChange={(event) => setBudgetEdits((current) => ({ ...current, [expense.id]: event.target.value }))}><option value="">請選擇</option>{budgetItems.map((item) => <option key={item.id} value={item.id}>{getBudgetItemLabel(item)}</option>)}</select></td>
+                    <td><select className="expense-budget-select" value={budgetValue} onChange={(event) => setBudgetEdits((current) => ({ ...current, [expense.id]: event.target.value }))}><option value="">請選擇</option><BudgetItemOptionGroups budgetItems={budgetItems} budgetGroups={budgetGroups} /></select></td>
                     <td><div className="expense-payment-cell"><select className="expense-budget-select" value={paymentValue} disabled={isBusy} onChange={(event) => setPaymentEdits((current) => ({ ...current, [expense.id]: event.target.value }))}><option value="cash">現金</option><option value="credit_card">信用卡</option></select>{paymentValue === "credit_card" ? <select className="expense-budget-select" value={cardValue} disabled={isBusy} onChange={(event) => setCardEdits((current) => ({ ...current, [expense.id]: event.target.value }))}><option value="">請選擇</option>{creditCards.map((card) => <option key={card.id} value={card.name}>{card.name}</option>)}</select> : null}</div></td>
                     <td><input className="expense-amount-input" type="number" min="0" step="1" value={amountValue} disabled={isBusy} onChange={(event) => setAmountEdits((current) => ({ ...current, [expense.id]: event.target.value }))} /></td>
                     <td><div className="row-actions"><button className="secondary-action" disabled={isBusy || !isChanged} onClick={() => saveExpenseDetails(expense)} type="button">儲存</button><button className="secondary-action danger-action" disabled={isBusy} onClick={() => deleteExpense(expense)} type="button">刪除</button></div></td>
@@ -979,7 +964,7 @@ export function ExpensesClient() {
                     return <tr key={expense.id} className={isDiscount ? "invoice-expense-discount" : "invoice-expense-line"}>
                       <td /><td /><td>{expense.consumptionDate}</td><td>{isDiscount ? "折扣" : "品項"}</td>
                       <td>{isDiscount ? expense.itemDescription : <input className="expense-item-input" value={itemValue} onChange={(event) => setItemEdits((current) => ({ ...current, [expense.id]: event.target.value }))} />}</td>
-                      <td>{isDiscount ? <span>不另計預算</span> : <select className="expense-budget-select" value={budgetValue} onChange={(event) => setBudgetEdits((current) => ({ ...current, [expense.id]: event.target.value }))}><option value="">請選擇</option>{budgetItems.map((item) => <option key={item.id} value={item.id}>{getBudgetItemLabel(item)}</option>)}</select>}</td>
+                      <td>{isDiscount ? <span>不另計預算</span> : <select className="expense-budget-select" value={budgetValue} onChange={(event) => setBudgetEdits((current) => ({ ...current, [expense.id]: event.target.value }))}><option value="">請選擇</option><BudgetItemOptionGroups budgetItems={budgetItems} budgetGroups={budgetGroups} /></select>}</td>
                       <td><span className="muted">沿用發票付款</span></td>
                       <td><div className="invoice-line-amount"><span>原始 {formatCurrency(expense.originalAmount ?? expense.amount)}</span>{discountApplied !== 0 ? <span>折扣 {formatCurrency(discountApplied)}</span> : null}{!isDiscount ? <strong>計入 {formatCurrency(expense.amount)}</strong> : null}</div></td>
                       <td>{!isDiscount ? <button className="secondary-action" disabled={!isChanged || busyExpenseId === expense.id} onClick={() => saveExpenseDetails(expense)} type="button">儲存</button> : null}</td>

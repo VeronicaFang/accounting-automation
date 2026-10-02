@@ -3,16 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
+import { BudgetItemOptionGroups } from "@/components/budget-item-option-groups";
 import { PageHeader } from "@/components/page-header";
 import { isStoredSupabaseSessionValid, readStoredSupabaseSession } from "@/lib/auth/supabase-auth";
+import { type BudgetGroupOption, type BudgetItemOption } from "@/lib/budget-item-groups";
 import { fetchSupabaseRows } from "@/lib/data/supabase-rest";
 
-type ReferenceBudgetItem = {
-  id: string;
-  name: string;
-  legacy_id: string | null;
-  legacy_name: string | null;
-};
+type ReferenceBudgetItem = BudgetItemOption;
 
 type ReferenceCreditCard = {
   id: string;
@@ -50,10 +47,6 @@ const defaultFixedExpense = {
   notes: ""
 };
 
-function getBudgetItemLabel(item: ReferenceBudgetItem): string {
-  return item.legacy_name ?? item.legacy_id ?? item.name;
-}
-
 function getCreditCardLabel(card: ReferenceCreditCard): string {
   return card.legacy_id ?? card.name;
 }
@@ -65,6 +58,7 @@ async function readFileText(file: File): Promise<string> {
 export function ExpenseEntryClient() {
   const router = useRouter();
   const [budgetItems, setBudgetItems] = useState<ReferenceBudgetItem[]>([]);
+  const [budgetGroups, setBudgetGroups] = useState<BudgetGroupOption[]>([]);
   const [creditCards, setCreditCards] = useState<ReferenceCreditCard[]>([]);
   const [singleExpense, setSingleExpense] = useState(defaultSingleExpense);
   const [fixedExpense, setFixedExpense] = useState(defaultFixedExpense);
@@ -88,13 +82,14 @@ export function ExpenseEntryClient() {
       fetchSupabaseRows<ReferenceBudgetItem>(
         "budget_items",
         {
-          select: "id,name,legacy_id,legacy_name",
+          select: "id,name,legacy_id,legacy_name,budget_group_id,display_order",
           is_active: "eq.true",
           order: "legacy_code.asc"
         },
         undefined,
         session.accessToken
       ),
+      fetchSupabaseRows<BudgetGroupOption>("budget_groups", { select: "id,name,display_order", order: "display_order.asc" }, undefined, session.accessToken),
       fetchSupabaseRows<ReferenceCreditCard>(
         "credit_cards",
         {
@@ -106,12 +101,13 @@ export function ExpenseEntryClient() {
         session.accessToken
       )
     ])
-      .then(([budgetItemRows, creditCardRows]) => {
+      .then(([budgetItemRows, budgetGroupRows, creditCardRows]) => {
         if (!isCurrent) {
           return;
         }
 
         setBudgetItems(budgetItemRows);
+        setBudgetGroups(budgetGroupRows);
         setCreditCards(creditCardRows);
         setSingleExpense((current) => ({ ...current, budgetItemId: budgetItemRows[0]?.id ?? "" }));
         setFixedExpense((current) => ({ ...current, budgetItemId: budgetItemRows[0]?.id ?? "" }));
@@ -307,6 +303,7 @@ export function ExpenseEntryClient() {
           </label>
           <BudgetItemSelect
             budgetItems={budgetItems}
+            budgetGroups={budgetGroups}
             value={singleExpense.budgetItemId}
             onChange={(budgetItemId) => setSingleExpense({ ...singleExpense, budgetItemId })}
           />
@@ -401,6 +398,7 @@ export function ExpenseEntryClient() {
           </label>
           <BudgetItemSelect
             budgetItems={budgetItems}
+            budgetGroups={budgetGroups}
             value={fixedExpense.budgetItemId}
             onChange={(budgetItemId) => setFixedExpense({ ...fixedExpense, budgetItemId })}
           />
@@ -458,10 +456,12 @@ export function ExpenseEntryClient() {
 
 function BudgetItemSelect({
   budgetItems,
+  budgetGroups,
   value,
   onChange
 }: {
   budgetItems: ReferenceBudgetItem[];
+  budgetGroups: BudgetGroupOption[];
   value: string;
   onChange: (value: string) => void;
 }) {
@@ -469,11 +469,7 @@ function BudgetItemSelect({
     <label>
       預算項目
       <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {budgetItems.map((item) => (
-          <option key={item.id} value={item.id}>
-            {getBudgetItemLabel(item)}
-          </option>
-        ))}
+        <BudgetItemOptionGroups budgetItems={budgetItems} budgetGroups={budgetGroups} />
       </select>
     </label>
   );

@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 
+import { BudgetItemOptionGroups } from "@/components/budget-item-option-groups";
 import { PageHeader } from "@/components/page-header";
 import { TaskWorkbench } from "@/components/task-workbench";
 import {
@@ -13,6 +14,7 @@ import {
   type InvoiceDraftReviewItem
 } from "@/lib/accounting/invoice-review";
 import { isStoredSupabaseSessionValid, readStoredSupabaseSession } from "@/lib/auth/supabase-auth";
+import { type BudgetGroupOption, type BudgetItemOption } from "@/lib/budget-item-groups";
 import { fetchSupabaseRows } from "@/lib/data/supabase-rest";
 import { getSupabaseInvoiceDrafts, getSupabaseReviewTasks } from "@/lib/data/supabase-repository";
 import { formatCurrency } from "@/lib/format";
@@ -28,10 +30,6 @@ type GroupEdit = {
 };
 type Message = { tone: "success" | "error" | "muted"; text: string };
 
-function getBudgetItemLabel(item: InvoiceDraftBudgetItemLookup): string {
-  return item.legacy_name ?? item.legacy_id ?? item.name ?? "";
-}
-
 function getCreditCardLabel(card: InvoiceDraftCreditCardLookup): string {
   return card.legacy_id ?? card.name;
 }
@@ -39,7 +37,8 @@ function getCreditCardLabel(card: InvoiceDraftCreditCardLookup): string {
 export function ReviewClient() {
   const [tasks, setTasks] = useState<ReviewTask[]>([]);
   const [drafts, setDrafts] = useState<InvoiceDraftReviewItem[]>([]);
-  const [budgetItems, setBudgetItems] = useState<InvoiceDraftBudgetItemLookup[]>([]);
+  const [budgetItems, setBudgetItems] = useState<Array<InvoiceDraftBudgetItemLookup & BudgetItemOption>>([]);
+  const [budgetGroups, setBudgetGroups] = useState<BudgetGroupOption[]>([]);
   const [creditCards, setCreditCards] = useState<InvoiceDraftCreditCardLookup[]>([]);
   const [itemEdits, setItemEdits] = useState<Record<string, ItemEdit>>({});
   const [groupEdits, setGroupEdits] = useState<Record<string, GroupEdit>>({});
@@ -52,10 +51,11 @@ export function ReviewClient() {
   const groups = useMemo(() => buildInvoiceDraftGroups(drafts), [drafts]);
 
   async function loadReviewData(accessToken: string, isCurrent = () => true, updateMessage = true) {
-    const [taskRows, draftRows, budgetItemRows, creditCardRows] = await Promise.all([
+    const [taskRows, draftRows, budgetItemRows, budgetGroupRows, creditCardRows] = await Promise.all([
       getSupabaseReviewTasks(accessToken),
       getSupabaseInvoiceDrafts(accessToken, 1000),
-      fetchSupabaseRows<InvoiceDraftBudgetItemLookup>("budget_items", { select: "id,name,legacy_id,legacy_name", is_active: "eq.true", order: "legacy_code.asc" }, undefined, accessToken),
+      fetchSupabaseRows<InvoiceDraftBudgetItemLookup & BudgetItemOption>("budget_items", { select: "id,name,legacy_id,legacy_name,budget_group_id,display_order", is_active: "eq.true", order: "legacy_code.asc" }, undefined, accessToken),
+      fetchSupabaseRows<BudgetGroupOption>("budget_groups", { select: "id,name,display_order", order: "display_order.asc" }, undefined, accessToken),
       fetchSupabaseRows<InvoiceDraftCreditCardLookup>("credit_cards", { select: "id,name,legacy_id", is_active: "eq.true", order: "name.asc" }, undefined, accessToken)
     ]);
     if (!isCurrent()) return;
@@ -64,6 +64,7 @@ export function ReviewClient() {
     setTasks(taskRows);
     setDrafts(draftRows);
     setBudgetItems(budgetItemRows);
+    setBudgetGroups(budgetGroupRows);
     setCreditCards(creditCardRows);
     setItemEdits(Object.fromEntries(draftRows.filter((draft) => draft.lineType === "item").map((draft) => [draft.id, { budgetItemId: draft.suggestedBudgetItemId, notes: draft.notes ?? "" }])));
     setGroupEdits(Object.fromEntries(nextGroups.map((group) => {
@@ -246,7 +247,7 @@ export function ReviewClient() {
                           <td>{draft.merchantTaxId ? <small>{draft.merchantTaxId}</small> : null}</td>
                           <td>{draft.itemDescription}</td>
                           <td className="task-amount">{formatCurrency(draft.amount)}</td>
-                          <td>{draft.lineType === "item" ? <select value={edit.budgetItemId} onChange={(event) => updateItemEdit(draft.id, { budgetItemId: event.target.value })}><option value="">請選擇</option>{budgetItems.map((item) => <option key={item.id} value={item.id}>{getBudgetItemLabel(item)}</option>)}</select> : <span>折扣列</span>}</td>
+                          <td>{draft.lineType === "item" ? <select value={edit.budgetItemId} onChange={(event) => updateItemEdit(draft.id, { budgetItemId: event.target.value })}><option value="">請選擇</option><BudgetItemOptionGroups budgetItems={budgetItems} budgetGroups={budgetGroups} /></select> : <span>折扣列</span>}</td>
                           <td><span className="muted">沿用發票付款</span></td>
                           <td>{draft.lineType === "item" ? <input value={edit.notes} onChange={(event) => updateItemEdit(draft.id, { notes: event.target.value })} /> : <span className="muted">不另計預算</span>}</td>
                         </tr>;
