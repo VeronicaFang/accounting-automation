@@ -98,7 +98,9 @@ export function IncomeEntryClient() {
   const [selectedYear, setSelectedYear] = useState(currentYear);
 
   const yearlyTotals = useMemo(() => {
-    const totals = new Map<string, { year: string; amount: number; count: number }>();
+    const totals = new Map<string, { year: string; amount: number; count: number }>(
+      [currentYear, "2026", "2027"].map((year) => [year, { year, amount: 0, count: 0 }])
+    );
 
     incomeRows.forEach((row) => {
       const year = getIncomeYear(row);
@@ -382,25 +384,21 @@ export function IncomeEntryClient() {
           <h2>年度總收入</h2>
           <span>{yearlyTotals.length} 個年度</span>
         </div>
-        {yearlyTotals.length === 0 ? (
-          <p className="muted">目前沒有收入資料。</p>
-        ) : (
-          <div className="income-summary-grid">
-            {yearlyTotals.map((item) => (
-              <button
-                aria-pressed={selectedYear === item.year}
-                className={`income-year-card ${selectedYear === item.year ? "income-year-card-active" : ""}`}
-                key={item.year}
-                onClick={() => setSelectedYear(item.year)}
-                type="button"
-              >
-                <span>{item.year}</span>
-                <strong>{formatCurrency(item.amount)}</strong>
-                <small>{item.count} 筆收入</small>
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="income-summary-grid">
+          {yearlyTotals.map((item) => (
+            <button
+              aria-pressed={selectedYear === item.year}
+              className={`income-year-card ${selectedYear === item.year ? "income-year-card-active" : ""}`}
+              key={item.year}
+              onClick={() => setSelectedYear(item.year)}
+              type="button"
+            >
+              <span>{item.year}</span>
+              <strong>{item.count === 0 ? "尚未編列" : formatCurrency(item.amount)}</strong>
+              <small>{item.count} 筆收入</small>
+            </button>
+          ))}
+        </div>
       </section>
 
       <section className="surface section-block entry-section">
