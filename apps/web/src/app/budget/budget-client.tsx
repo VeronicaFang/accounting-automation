@@ -204,6 +204,7 @@ export function BudgetClient() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<BudgetViewFilter>("risk");
   const currentYear = monthKeyFromDateValue().slice(0, 4);
+  const [selectedYear, setSelectedYear] = useState(currentYear);
 
   const counts = useMemo(() => ({
     risk: filterBudgetItems(items, "risk").length,
@@ -218,7 +219,7 @@ export function BudgetClient() {
     setState("loading");
     setError(null);
 
-    return getSupabaseBudgetStatuses(accessToken, currentYear)
+    return getSupabaseBudgetStatuses(accessToken, selectedYear)
       .then((rows) => {
         if (!isCurrent()) return;
         setItems(rows);
@@ -252,7 +253,7 @@ export function BudgetClient() {
     return () => {
       isCurrent = false;
     };
-  }, []);
+  }, [selectedYear]);
 
   async function saveBudget(item: BudgetStatus) {
     const session = readStoredSupabaseSession(window.localStorage);
@@ -278,15 +279,16 @@ export function BudgetClient() {
     setSaveMessage(null);
 
     try {
-      const url = new URL(`${config.restUrl}/budget_items`);
-      url.searchParams.set("id", `eq.${item.id}`);
+      const url = new URL(`${config.restUrl}/budget_item_years`);
+      url.searchParams.set("budget_item_id", `eq.${item.id}`);
+      url.searchParams.set("budget_year", `eq.${selectedYear}`);
 
       const response = await fetch(url, {
         method: "PATCH",
         headers: {
           ...createSupabaseRestHeaders(config, session.accessToken),
           "Content-Type": "application/json",
-          Prefer: "return=minimal"
+          Prefer: "return=representation"
         },
         body: JSON.stringify({ annual_budget: newAmount })
       });
@@ -294,6 +296,10 @@ export function BudgetClient() {
       if (!response.ok) {
         const text = await response.text();
         throw new Error(`更新失敗：${response.status} ${text}`);
+      }
+      const updatedRows = await response.json();
+      if (!Array.isArray(updatedRows) || updatedRows.length !== 1) {
+        throw new Error("找不到該年度的預算資料，請確認年度預算已建立。");
       }
 
       setEditingId(null);
@@ -311,13 +317,27 @@ export function BudgetClient() {
       <PageHeader
         eyebrow="預算"
         title="預算總覽"
-        description={`${currentYear} 年度資料。優先檢視已超標與接近超標項目，確認每個預算項目的使用率、剩餘金額與相關消費。`}
+        description={selectedYear === "2027"
+          ? "2027 年度預算草案。年度金額已匯入，月度編列尚未設定。"
+          : `${selectedYear} 年度資料。優先檢視已超標與接近超標項目，確認每個預算項目的使用率、剩餘金額與相關消費。`}
       />
+      <label>預算年度
+        <select value={selectedYear} onChange={(event) => {
+          const year = event.target.value;
+          setSelectedYear(year);
+          setActiveFilter(year === "2027" ? "all" : "risk");
+          setEditingId(null);
+          setSaveMessage(null);
+        }}>
+          <option value="2026">2026</option>
+          <option value="2027">2027</option>
+        </select>
+      </label>
       <div className={`data-source-pill data-source-${state}`}>{getStateText(state, items.length)}</div>
       {error ? <p className="error-text">{error}</p> : null}
       {saveMessage ? <p className="entry-message entry-message-success">{saveMessage}</p> : null}
 
-      <BudgetSummary items={items} year={currentYear} />
+      <BudgetSummary items={items} year={selectedYear} />
 
       <section className="surface section-block budget-overview-panel">
         <div className="section-heading">

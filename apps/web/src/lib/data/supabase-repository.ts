@@ -300,7 +300,7 @@ export async function getSupabaseInstallmentSchedulesByMonth(
 }
 
 export async function getSupabaseBudgetStatuses(accessToken?: string, budgetYear?: string): Promise<BudgetStatus[]> {
-  const [budgetItems, budgetGroups, expenseRows] = await Promise.all([
+  const [budgetItems, budgetGroups, expenseRows, annualRows] = await Promise.all([
     fetchSupabaseRows<SupabaseBudgetItemLookupRow>(
       "budget_items",
       {
@@ -327,8 +327,25 @@ export async function getSupabaseBudgetStatuses(accessToken?: string, budgetYear
       },
       undefined,
       accessToken
+    ),
+    fetchSupabaseRows<{ budget_item_id: string; annual_budget: string | number; label_override: string | null }>(
+      "budget_item_years",
+      {
+        select: "budget_item_id,annual_budget,label_override",
+        budget_year: `eq.${budgetYear ?? new Date().getFullYear()}`
+      },
+      undefined,
+      accessToken
     )
   ]);
 
-  return mapBudgetStatuses(budgetItems, budgetGroups, expenseRows, budgetYear);
+  const annualByItem = new Map(annualRows.map((row) => [row.budget_item_id, row]));
+  const yearItems = budgetItems.map((item) => ({
+    ...item,
+    annual_budget: annualByItem.get(item.id)?.annual_budget ?? 0,
+    legacy_name: annualByItem.get(item.id)?.label_override
+      ? `${item.legacy_name?.match(/^\d+\./)?.[0] ?? ""} ${annualByItem.get(item.id)?.label_override}`.trim()
+      : item.legacy_name
+  }));
+  return mapBudgetStatuses(yearItems, budgetGroups, expenseRows, budgetYear);
 }

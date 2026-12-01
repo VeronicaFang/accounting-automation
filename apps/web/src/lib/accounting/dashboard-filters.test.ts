@@ -273,6 +273,14 @@ assert.equal(
   600,
   "budget_month outside the dashboard year should not reduce current-year movable budget"
 );
+const nextYearBeforeStart = summarizeAnnualFinancialOverview(
+  [{ month: "2027-01", income: 1200, estimatedSpend: 0, cardPayment: 0, netFlow: 1200 }],
+  [{ id: "rent", groupName: "home", itemName: "01. Rent", annualBudget: 1000, usedAmount: 500, remainingAmount: 500, usageRatio: 0.5, severity: "normal" }],
+  [{ id: "future-rent", consumptionDate: "2027-01-10", budgetMonth: "2027-01", merchantName: "Rent", itemDescription: "Future rent", budgetItemId: "rent", budgetItemName: "01. Rent", amount: 500, paymentToolType: "cash", status: "active" }],
+  new Date(2026, 11, 1)
+);
+assert.equal(nextYearBeforeStart.realizedBudget, 0);
+assert.equal(nextYearBeforeStart.movableTotal, 1000);
 const spendingCapacity = summarizeSpendingCapacity(
   [
     { id: "food", groupName: "living", itemName: "24. Food", annualBudget: 1000, usedAmount: 600, remainingAmount: 400, usageRatio: 0.6, severity: "normal" },
@@ -291,4 +299,4 @@ assert.equal(spendingCapacity.closedRemaining, 400);
 assert.equal(spendingCapacity.spendableCashFlow, 250);
 assert.equal(spendingCapacity.shortfall, 150);
 assert.equal(spendingCapacity.surplus, 0);
-console.log("dashboard filters: 79 assertions passed");
+console.log("dashboard filters: 81 assertions passed");

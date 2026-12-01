@@ -308,6 +308,7 @@ export function HomeDashboardClient({ initialData }: { initialData: AccountingDa
   const [households, setHouseholds] = useState<SupabaseHouseholdRow[]>([]);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [budgetCutoffDate, setBudgetCutoffDate] = useState(() => formatDateInputValue());
+  const [selectedYear, setSelectedYear] = useState(() => String(new Date().getFullYear()));
 
   useEffect(() => {
     const session = readStoredSupabaseSession(window.localStorage);
@@ -334,7 +335,7 @@ export function HomeDashboardClient({ initialData }: { initialData: AccountingDa
     setAccessToken(session.accessToken);
 
     Promise.all([
-      getSupabaseDashboardData(initialData, session.accessToken),
+      getSupabaseDashboardData(initialData, session.accessToken, selectedYear),
       getSupabaseHouseholds(session.accessToken)
     ])
       .then(([supabaseData, householdRows]) => {
@@ -364,7 +365,7 @@ export function HomeDashboardClient({ initialData }: { initialData: AccountingDa
     return () => {
       isCurrent = false;
     };
-  }, [emptyDashboard, initialData]);
+  }, [emptyDashboard, initialData, selectedYear]);
 
   const { billEstimates, budgetStatuses, cashFlowMonths, expenses, reviewTasks } = dashboardData;
   const today = new Date();
@@ -380,7 +381,7 @@ export function HomeDashboardClient({ initialData }: { initialData: AccountingDa
   const previousCashFlows = cashFlowMonths.filter((month) => month.month < displayMonth).sort((a, b) => b.month.localeCompare(a.month));
   const prevCashFlow = previousCashFlows[0];
   const futureBillEstimates = filterFutureBills(billEstimates, displayMonth);
-  const annualRows = buildAnnualDashboardMonths(Number(displayMonth.slice(0, 4)), cashFlowMonths, billEstimates);
+  const annualRows = buildAnnualDashboardMonths(Number(selectedYear), cashFlowMonths, billEstimates);
 
   const incomeDiff = prevCashFlow ? currentCashFlow.income - prevCashFlow.income : null;
   const incomeSubtitle = incomeDiff === null
@@ -408,6 +409,11 @@ export function HomeDashboardClient({ initialData }: { initialData: AccountingDa
         description={`${displayMonth} 更新。先檢視全年收入、防線、預算超標與可挪移空間，再回頭處理本月現金流與待辦。`}
       />
       <div className={`data-source-pill data-source-${status}`}>{statusText(status, dashboardData, sessionUser, households)}</div>
+      <label>檢視年度 <select value={selectedYear} onChange={(event) => {
+        const year = event.target.value;
+        setSelectedYear(year);
+        setBudgetCutoffDate(year === String(new Date().getFullYear()) ? formatDateInputValue() : year < String(new Date().getFullYear()) ? `${year}-12-31` : formatDateInputValue());
+      }}><option value="2026">2026</option><option value="2027">2027</option></select></label>
       {sessionUser ? <p className="muted">Supabase user id: {sessionUser.userId}</p> : null}
       {error ? <p className="error-text">{error}</p> : null}
 

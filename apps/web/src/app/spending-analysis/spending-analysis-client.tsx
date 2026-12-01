@@ -126,7 +126,7 @@ export function SpendingAnalysisClient() {
   }, [selectedYear]);
 
   const availableYears = useMemo(() => {
-    const years = new Set([currentYear]);
+    const years = new Set([currentYear, "2026", "2027"]);
     expenses.forEach((expense) => years.add(expense.budgetMonth.slice(0, 4)));
     return [...years].sort().reverse();
   }, [currentYear, expenses]);
