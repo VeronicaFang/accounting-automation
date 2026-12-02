@@ -95,6 +95,20 @@ export function buildMonthDate(monthKey: string, day: number): string {
   return `${monthKey}-${String(safeDay).padStart(2, "0")}`;
 }
 
+export function buildMonthlyDates(startMonth: string, dayOfMonth: number, repeatCount: number): string[] {
+  if (!/^(20\d{2}|2100)-(0[1-9]|1[0-2])$/.test(startMonth)) {
+    throw new Error("開始月份必須是有效的 YYYY-MM。");
+  }
+  if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) {
+    throw new Error("每月日期必須介於 1 至 31 日。");
+  }
+  if (!Number.isInteger(repeatCount) || repeatCount < 1 || repeatCount > 120) {
+    throw new Error("重複次數必須介於 1 至 120 個月。");
+  }
+
+  return Array.from({ length: repeatCount }, (_, index) => buildMonthDate(addMonths(startMonth, index), dayOfMonth));
+}
+
 export function getCardBillMonth(consumptionDate: string, creditCard: EntryCreditCard): string {
   const normalizedDate = normalizeDateInput(consumptionDate);
   const month = normalizedDate.slice(0, 7);

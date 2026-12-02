@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
+import { buildMonthlyDates } from "@/lib/accounting/entry-utils";
 import { isStoredSupabaseSessionValid, readStoredSupabaseSession } from "@/lib/auth/supabase-auth";
 import { fetchSupabaseRows } from "@/lib/data/supabase-rest";
 import { formatCurrency } from "@/lib/format";
@@ -30,6 +31,16 @@ type IncomeForm = {
   notes: string;
 };
 
+type FixedIncomeForm = {
+  startMonth: string;
+  dayOfMonth: string;
+  repeatCount: string;
+  incomeItem: string;
+  incomeAmount: string;
+  source: string;
+  notes: string;
+};
+
 type Message = {
   tone: "success" | "error" | "muted";
   text: string;
@@ -46,6 +57,16 @@ const defaultIncome: IncomeForm = {
   incomeItem: "",
   incomeAmount: "",
   incomeStatus: "received",
+  source: "",
+  notes: ""
+};
+
+const defaultFixedIncome: FixedIncomeForm = {
+  startMonth: "",
+  dayOfMonth: "1",
+  repeatCount: "12",
+  incomeItem: "",
+  incomeAmount: "",
   source: "",
   notes: ""
 };
@@ -87,6 +108,7 @@ function getStateText(state: LoadState, count: number): string {
 
 export function IncomeEntryClient() {
   const [income, setIncome] = useState<IncomeForm>(defaultIncome);
+  const [fixedIncome, setFixedIncome] = useState<FixedIncomeForm>(defaultFixedIncome);
   const [incomeRows, setIncomeRows] = useState<IncomeRow[]>([]);
   const [rowEdits, setRowEdits] = useState<Record<string, IncomeForm>>({});
   const [message, setMessage] = useState<Message>({ tone: "muted", text: "填寫收入後會同步更新現金流月份。" });
@@ -96,6 +118,16 @@ export function IncomeEntryClient() {
   const [busyIncomeId, setBusyIncomeId] = useState<string | null>(null);
   const currentYear = String(new Date().getFullYear());
   const [selectedYear, setSelectedYear] = useState(currentYear);
+  const fixedIncomeDates = useMemo(() => {
+    try {
+      return buildMonthlyDates(fixedIncome.startMonth, Number(fixedIncome.dayOfMonth), Number(fixedIncome.repeatCount));
+    } catch {
+      return [];
+    }
+  }, [fixedIncome.startMonth, fixedIncome.dayOfMonth, fixedIncome.repeatCount]);
+  const fixedIncomeAmount = Number(fixedIncome.incomeAmount);
+  const fixedIncomeAmountValid = /^\d+(?:\.\d{1,2})?$/.test(fixedIncome.incomeAmount)
+    && Number.isFinite(fixedIncomeAmount) && fixedIncomeAmount > 0;
 
   const yearlyTotals = useMemo(() => {
     const totals = new Map<string, { year: string; amount: number; count: number }>(
@@ -240,6 +272,38 @@ export function IncomeEntryClient() {
     }
   }
 
+  async function saveMonthlyFixedIncome() {
+    const accessToken = getSessionAccessToken();
+    if (!accessToken) return;
+
+    if (fixedIncomeDates.length === 0 || !fixedIncome.incomeItem.trim() || !fixedIncomeAmountValid) {
+      setMessage({ tone: "error", text: "請填寫有效的開始月份、日期、次數、收入項目與每月金額。" });
+      return;
+    }
+
+    setIsSubmitting(true);
+    setMessage({ tone: "muted", text: "正在建立每月固定收入..." });
+    try {
+      const result = await postIncomeAction("monthlyFixedIncome", {
+        ...fixedIncome,
+        dayOfMonth: Number(fixedIncome.dayOfMonth),
+        repeatCount: Number(fixedIncome.repeatCount)
+      }, accessToken);
+      setSelectedYear(fixedIncome.startMonth.slice(0, 4));
+      setFixedIncome(defaultFixedIncome);
+      try {
+        await refreshIncomes(accessToken);
+        setMessage({ tone: "success", text: `已建立 ${result.insertedIncomes} 筆預估收入，並同步每月現金流。` });
+      } catch {
+        setMessage({ tone: "error", text: `已建立 ${result.insertedIncomes} 筆預估收入，但列表更新失敗；請重新整理頁面，不要重複建立。` });
+      }
+    } catch (caughtError) {
+      setMessage({ tone: "error", text: caughtError instanceof Error ? caughtError.message : "固定收入建立失敗。" });
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   async function updateIncome(row: IncomeRow) {
     const accessToken = getSessionAccessToken();
 
@@ -376,6 +440,51 @@ export function IncomeEntryClient() {
         </div>
         <button className="primary-action" disabled={isSubmitting} onClick={saveIncome} type="button">
           新增收入
+        </button>
+      </section>
+
+      <section className="surface section-block entry-section">
+        <div className="section-heading">
+          <h2>建立每月固定收入</h2>
+          <span>一次建立每月預估收入並同步現金流</span>
+        </div>
+        <div className="entry-form-grid">
+          <label>
+            開始月份
+            <input type="month" value={fixedIncome.startMonth} onChange={(event) => setFixedIncome({ ...fixedIncome, startMonth: event.target.value })} />
+          </label>
+          <label>
+            每月幾號
+            <input type="number" min="1" max="31" value={fixedIncome.dayOfMonth} onChange={(event) => setFixedIncome({ ...fixedIncome, dayOfMonth: event.target.value })} />
+          </label>
+          <label>
+            重複次數
+            <input type="number" min="1" max="120" value={fixedIncome.repeatCount} onChange={(event) => setFixedIncome({ ...fixedIncome, repeatCount: event.target.value })} />
+          </label>
+          <label>
+            固定收入項目
+            <input value={fixedIncome.incomeItem} onChange={(event) => setFixedIncome({ ...fixedIncome, incomeItem: event.target.value })} />
+          </label>
+          <label>
+            每月金額
+            <input type="number" min="0.01" step="0.01" value={fixedIncome.incomeAmount} onChange={(event) => setFixedIncome({ ...fixedIncome, incomeAmount: event.target.value })} />
+          </label>
+          <label>
+            來源
+            <input value={fixedIncome.source} onChange={(event) => setFixedIncome({ ...fixedIncome, source: event.target.value })} />
+          </label>
+          <label>
+            備註
+            <input value={fixedIncome.notes} onChange={(event) => setFixedIncome({ ...fixedIncome, notes: event.target.value })} />
+          </label>
+        </div>
+        {fixedIncomeDates.length > 0 && fixedIncomeAmountValid ? (
+          <p className="muted">
+            {fixedIncomeDates[0]} 至 {fixedIncomeDates[fixedIncomeDates.length - 1]}，共 {fixedIncomeDates.length} 筆；合計 {formatCurrency(fixedIncomeAmount * fixedIncomeDates.length)}。
+          </p>
+        ) : null}
+        <button className="primary-action" disabled={isSubmitting} onClick={saveMonthlyFixedIncome} type="button">
+          建立固定收入
         </button>
       </section>
 

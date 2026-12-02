@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import {
   buildMonthDate,
+  buildMonthlyDates,
   buildPaymentPlans,
   monthKeyFromDate,
   normalizeDateInput,
@@ -628,6 +629,40 @@ async function createIncome(
     insertedIncomes: 1,
     cashFlowMonth: income.incomeMonth
   };
+}
+
+async function createMonthlyFixedIncome(
+  requestConfig: SupabaseRequestConfig,
+  references: EntryReferences,
+  payload: Record<string, unknown>
+) {
+  const startMonth = String(payload.startMonth || "");
+  const dayOfMonth = Number(payload.dayOfMonth);
+  const repeatCount = Number(payload.repeatCount);
+  const dates = buildMonthlyDates(startMonth, dayOfMonth, repeatCount);
+  const incomeItem = String(payload.incomeItem || "").trim();
+  const incomeAmountText = String(payload.incomeAmount || "").trim();
+  const incomeAmount = Number(incomeAmountText);
+
+  if (!incomeItem) {
+    throw new Error("請填寫固定收入項目。");
+  }
+  if (!/^\d+(?:\.\d{1,2})?$/.test(incomeAmountText) || !Number.isFinite(incomeAmount) || incomeAmount <= 0) {
+    throw new Error("每月收入金額必須大於 0，且最多兩位小數。");
+  }
+
+  const insertedIncomes = await supabaseRpc<number>(requestConfig, "create_monthly_fixed_income", {
+    p_household_id: references.householdId,
+    p_start_month: startMonth,
+    p_day_of_month: dayOfMonth,
+    p_repeat_count: repeatCount,
+    p_income_item: incomeItem,
+    p_income_amount: incomeAmount,
+    p_source: String(payload.source || ""),
+    p_notes: String(payload.notes || "")
+  });
+
+  return { insertedIncomes, firstIncomeDate: dates[0], lastIncomeDate: dates.at(-1) };
 }
 
 function readIncomePayload(payload: Record<string, unknown>) {
@@ -1526,6 +1561,12 @@ export async function POST(request: Request) {
 
     if (action === "singleIncome") {
       const result = await createIncome(requestConfig, references, payload);
+
+      return NextResponse.json(result);
+    }
+
+    if (action === "monthlyFixedIncome") {
+      const result = await createMonthlyFixedIncome(requestConfig, references, payload);
 
       return NextResponse.json(result);
     }

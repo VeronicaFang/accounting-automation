@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import {
+  buildMonthlyDates,
   buildPaymentPlans,
   normalizeDateInput,
   parseManualExpenseText,
@@ -18,6 +19,10 @@ const unionCard: EntryCreditCard = {
 
 assert.equal(normalizeDateInput("2026/01"), "2026-01-01");
 assert.equal(normalizeDateInput("2026/4/7"), "2026-04-07");
+assert.deepEqual(buildMonthlyDates("2027-01", 31, 3), ["2027-01-31", "2027-02-28", "2027-03-31"]);
+assert.deepEqual(buildMonthlyDates("2028-01", 31, 2), ["2028-01-31", "2028-02-29"]);
+assert.throws(() => buildMonthlyDates("2027-13", 15, 12));
+assert.throws(() => buildMonthlyDates("2027-01", 15, 121));
 
 assert.deepEqual(
   parseManualExpenseText(
@@ -99,4 +104,4 @@ assert.deepEqual(splitInstallments(100, 3), [
   { sequence: 3, amount: 33.33 }
 ]);
 
-console.log("entry utils: 14 assertions passed");
+console.log("entry utils: 18 assertions passed");
